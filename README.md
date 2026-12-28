@@ -3,7 +3,7 @@
 [![Manifest V3](https://img.shields.io/badge/Chrome_Extension-Manifest_V3-4285F4?logo=googlechrome&logoColor=white)](manifest.json)
 [![macOS Companion](https://img.shields.io/badge/macOS-Apple_Silicon_Native-000000?logo=apple&logoColor=white)](macos/README.md)
 [![Tests](https://img.shields.io/badge/Offline_Checks-npm_test-success?logo=node.js&logoColor=white)](package.json)
-[![Providers](https://img.shields.io/badge/Providers-Anthropic_%7C_OpenRouter-blueviolet)](config.js)
+[![Providers](https://img.shields.io/badge/Subscriptions-Claude_%7C_ChatGPT_%7C_Gemini-blueviolet)](config.js)
 
 **You type a rough idea into any text box. You press one key. The box fills with a clear, well-structured prompt that another AI will understand much better.**
 
@@ -63,8 +63,8 @@ A kitchen analogy: each step is a station the order passes through.
  5. Write the recipe card .. the instructions sent to the model
     │                         (prompt.js – buildSystemPrompt)
     ▼
- 6. Send to the chef ....... Anthropic or OpenRouter, with backup chefs
-    │                         (api.js – streaming + failover)
+ 6. Send to the chef ....... your Claude, ChatGPT or Gemini subscription
+    │                         (subscription.js + native/; api.js for API keys)
     ▼
  7. Serve .................. the result streams back into your text box
                               (content.js)
@@ -96,7 +96,7 @@ Before the final prompt is written, the request goes through five checks in orde
 4. Reason step by step.
 5. Combine everything into a whole.
 
-By default, each check is a separate model call (`agents` mode). If any check fails, the system falls back to doing all five checks inside the main call (`inline` mode), so a failed check can slow a revision down but never stops it. You can switch to `inline` or `off` in the popup.
+With an API key, each check is by default a separate model call (`agents` mode). Subscriptions always use `inline` mode, so one revision is one request against your plan. If any check fails, the system falls back to doing all five checks inside the main call (`inline` mode), so a failed check can slow a revision down but never stops it. You can switch to `inline` or `off` in the popup.
 
 ### 5. The system prompt: the recipe card
 This is the set of instructions sent along with your text. It always includes these rules:
@@ -107,7 +107,7 @@ This is the set of instructions sent along with your text. It always includes th
 - **The output is a prompt for another AI**, not an answer to your question.
 
 ### 6. Failover: backup chefs
-If the chosen model is down, up to three backup models are tried. Two guard rails apply:
+This applies to API keys only. A subscription never falls back to anything else, because that could bill you. If the chosen API model is down, up to three backup models are tried. Two guard rails apply:
 
 - **Bad key, stop.** A 401 or 403 error means the key itself is wrong, so trying more models would be pointless.
 - **No surprise providers.** Backups stay with the provider you picked. Moving your text to a different provider only happens if you turn on *cross-provider fallback* in Settings.
@@ -146,8 +146,31 @@ A **length** setting (Short `kisa`, Medium `orta`, Long `uzun`) controls how muc
    ```
 2. Open `chrome://extensions/` and turn on **Developer mode**.
 3. Click **Load unpacked** and select the repository folder.
-4. Open the extension's Settings and add an **Anthropic** or **OpenRouter** API key.
-   The default models are `claude-sonnet-4-6` for Anthropic and `anthropic/claude-sonnet-4.6` for OpenRouter.
+4. Connect a subscription, as described next.
+
+### Use your Claude, ChatGPT or Gemini subscription
+
+A browser extension cannot use a subscription by itself. It talks to a small bridge on your computer, and the bridge runs the provider's official command-line tool, which you sign in to once.
+
+1. Install [Node.js](https://nodejs.org) 18 or newer, and the tool for your subscription:
+
+   | Subscription | Tool |
+   | :--- | :--- |
+   | Claude | [Claude Code](https://code.claude.com/docs/en/setup) |
+   | ChatGPT | [Codex CLI](https://developers.openai.com/codex/cli) |
+   | Gemini | [Antigravity CLI](https://antigravity.google/docs/install/?tab=cli) (Gemini CLI [stopped serving personal accounts](https://developers.google.com/gemini-code-assist/docs/deprecations/code-assist-individuals) in June 2026) |
+
+2. Open the extension's Settings and pick your subscription. Copy the command shown there and run it in the repository folder. It already contains your extension ID:
+   ```sh
+   node native/install.mjs <extension-id>
+   ```
+3. Press **Sign in**, then **Check connection**, then **Save settings**.
+
+Run the command again after updating the repository. To remove the bridge, run `node native/install.mjs --uninstall`.
+
+Your plan's usage limits apply. A tool that is signed in with an API key is refused, so this path never creates metered charges. The bridge starts no server and accepts requests only from your extension.
+
+**API key instead:** Settings also accepts an **Anthropic** or **OpenRouter** key, billed per use. If you already saved one, the extension keeps using it until you pick a subscription and save.
 
 There is no build step. After editing code, click reload on the extension card and refresh the page you're testing.
 
@@ -190,6 +213,7 @@ npm test
 | `npm run test:runtime` | Key isolation, failover limits, broken streams, undo, user-edit protection, TypeSafe fail-open |
 | `npm run test:desktop` | macOS bridge: callbacks, Unicode clipboard, streaming, cancellation |
 | `npm run test:efficiency` | 33 checks: cache, safe compression, conciseness reward, prompt caching |
+| `npm run test:accounts` | Subscription routing, bridge installer and host against fake CLIs, key isolation, cancellation |
 
 The runtime suite prints `TypeSafe classification failed: HTTP 500` and `offline`. These messages are expected: they come from mocks that test the fail-open path.
 
@@ -200,6 +224,7 @@ The runtime suite prints `TypeSafe classification failed: HTTP 500` and `offline
 - **No telemetry.** The extension has no analytics, tracking or remote logging.
 - **Local storage only.** Settings and brain state stay in `chrome.storage.local` (or `state.json` on macOS).
 - **Direct connections.** Your text goes straight from your device to the provider you chose.
+- **Subscriptions.** Sign-in belongs to the official tool; the extension never sees a password or token. The Antigravity CLI keeps its own conversation history on your computer; Claude Code and Codex are told not to.
 - **Third services are opt-in.** TypeSafe (first 2,000 characters only) and cross-provider fallback are both off by default.
 - **History masking.** Common API-key patterns are masked in the local history on a best-effort basis.
 
@@ -209,7 +234,7 @@ Details: [compliance.md](compliance.md).
 
 ## Costs and trade-offs to know about
 
-- **HDA `agents` mode costs extra calls.** It is the default, and it adds five model calls before each revision (two in `kisa` length). Switch to `inline` if speed or cost matters more than depth.
+- **HDA `agents` mode costs extra calls.** It is the default with an API key, and it adds five model calls before each revision (two in `kisa` length). Switch to `inline` if speed or cost matters more than depth.
 - **The brain simulation's effect is indirect.** Its numbers reach the model only as a line of text in the instructions. No A/B measurement of how much it improves output is included in this repository.
 - **The cache can return an older answer** for text that is at least 92% similar under the same settings. If you need a fresh result, change the text or wait for the 24-hour expiry.
 
@@ -222,6 +247,8 @@ manifest.json         Chrome MV3 manifest (permissions, shortcuts)
 background.js         Service worker: message router, revision pipeline, streaming
 content.js            Reads/writes the page's text box, undo snapshots
 api.js                Anthropic + OpenRouter client, SSE streaming, failover
+subscription.js       Subscription accounts over Chrome native messaging
+native/               Bridge that runs the signed-in CLIs, and its installer
 config.js             Providers, default models, failover limits
 prompt.js             Task detection and system-prompt builders for every mode
 hda_agents.js         The five HDA phase agents with inline fallback

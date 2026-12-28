@@ -1,8 +1,10 @@
-// Revision client for the two providers:
+// Revision client for the two API-key providers (subscription accounts are
+// handed to subscription.js):
 //  - Anthropic Messages API (x-api-key, separate system field, content block array)
 //  - OpenRouter Chat Completions API (Bearer, system as a message, choices[].message)
 
 import { toCacheableSystemBlocks } from "./efficiency.js";
+import { isAccountProvider, reviseWithAccount } from "./subscription.js";
 
 const ANTHROPIC_URL = "https://api.anthropic.com/v1/messages";
 const OPENROUTER_URL = "https://openrouter.ai/api/v1/chat/completions";
@@ -177,6 +179,9 @@ export async function revise({ provider, apiKey, apiKeys, model, system, userTex
   if (!modelClean) {
     throw new Error("No model selected. Choose a model in the Settings screen.");
   }
+  // The account is chosen explicitly, so the model name must not redirect it to
+  // an API provider ("claude-..." would otherwise read as Anthropic).
+  if (isAccountProvider(provider)) return reviseWithAccount({ provider, model: modelClean, system, userText });
   const detectedProv = detectProvider(modelClean, provider);
   
   const activeKey = resolveKey(detectedProv, provider, apiKey, apiKeys);
@@ -345,6 +350,11 @@ export async function reviseStreamWithFailover({ provider, apiKey, apiKeys, mode
   const list = (models || []).filter(Boolean);
   if (list.length === 0) {
     throw new Error("No models to try. Choose a model in Settings.");
+  }
+
+  if (isAccountProvider(provider)) {
+    const result = await reviseWithAccount({ provider, model: list[0], system, userText, onDelta });
+    return { result, usedModel: list[0], fellBack: false, triedCount: 1 };
   }
 
   let lastError = null;

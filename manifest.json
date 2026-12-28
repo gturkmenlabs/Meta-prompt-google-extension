@@ -1,10 +1,11 @@
 {
   "manifest_version": 3,
   "name": "Meta-Prompt Engine & Revision System",
-  "version": "2.5",
-  "description": "Revises the text box on the page in place into an expert prompt using Claude/OpenRouter.",
+  "version": "2.6",
+  "description": "Revises the text box on the page in place into an expert prompt using your Claude, ChatGPT or Gemini subscription.",
   "permissions": [
     "contextMenus",
+    "nativeMessaging",
     "storage"
   ],
   "host_permissions": [

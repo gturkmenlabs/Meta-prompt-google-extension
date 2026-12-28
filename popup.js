@@ -1,6 +1,7 @@
 // Revision happens over the background's port channel; the popup only reads
 // configuration. prompt.js/api.js must not be imported here (unnecessary load).
 import { getActiveConfig } from "./config.js";
+import { isAccountProvider } from "./subscription.js";
 
 
 const HISTORY_KEY = "history";
@@ -505,9 +506,9 @@ document.addEventListener("DOMContentLoaded", () => {
       return;
     }
 
-    const { apiKey } = await getActiveConfig();
-    if (!apiKey && !globalThis.desktopAccountProvider) {
-      setStatus("No API key. Add one in Settings.", "error");
+    const { provider, apiKey } = await getActiveConfig();
+    if (!apiKey && !isAccountProvider(provider) && !globalThis.desktopAccountProvider) {
+      setStatus("No API key. Choose a subscription or add a key in Settings.", "error");
       return;
     }
 
@@ -619,7 +620,7 @@ document.addEventListener("DOMContentLoaded", () => {
           "inline-fallback": " · HDA inline (agents failed)"
         }[hdaStatus] || "";
         if (doneMsg) {
-          const cachedLabel = cached ? " · from cache (no API call)" : "";
+          const cachedLabel = cached ? " · from cache (no model call)" : "";
           doneMsg.textContent = fellBack
             ? `Ready · ${shortModel} (backup)${autoLabel}${hdaLabel}${consensusLabel}${cachedLabel}${snnStats}`
             : `Ready · ${shortModel}${autoLabel}${hdaLabel}${consensusLabel}${cachedLabel}${snnStats}`;

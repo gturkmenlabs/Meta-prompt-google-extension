@@ -28,11 +28,11 @@
     <div class="ms-body">
       <div class="intro"><span class="eyebrow">MAKE IT YOURS</span>
         <h1>Your models.<br>Your way of working.</h1>
-        <p>Connect a provider and choose the model behind your prompts.</p>
+        <p>Use the Claude, ChatGPT or Gemini subscription you already pay for. No API key needed.</p>
       </div>
 
       <!-- Connection hero -->
-      <div class="ms-hero">
+      <div class="ms-hero" id="keyHero">
         <div class="ms-hero-ic">
           <svg viewBox="0 0 24 24" fill="none">
             <circle cx="8" cy="8" r="4.2" stroke="currentColor" stroke-width="1.6"/>
@@ -48,21 +48,49 @@
 
       <!-- Provider -->
       <div class="ms-field">
-        <label class="ms-label">Provider</label>
         <!-- Visual segmented buttons (synced with hidden select by options.js) -->
+        <div id="accountGroup" style="margin-bottom:12px">
+          <label class="ms-label">Your subscription</label>
+          <div class="ms-seg" style="margin-top:6px">
+            <button class="ms-seg-btn" type="button" data-provider="claude_account">Claude</button>
+            <button class="ms-seg-btn" type="button" data-provider="chatgpt_account">ChatGPT</button>
+            <button class="ms-seg-btn" type="button" data-provider="gemini_account">Gemini</button>
+          </div>
+        </div>
+        <label class="ms-label">API key (advanced, billed per use)</label>
         <div class="ms-seg" id="providerSeg">
           <button class="ms-seg-btn on" data-provider="anthropic">Anthropic</button>
           <button class="ms-seg-btn" data-provider="openrouter">OpenRouter</button>
         </div>
         <!-- Hidden select that options.js reads/writes -->
         <select id="provider" style="display:none">
+          <option value="claude_account">Claude subscription</option>
+          <option value="chatgpt_account">ChatGPT subscription</option>
+          <option value="gemini_account">Gemini subscription</option>
           <option value="anthropic">Anthropic</option>
           <option value="openrouter">OpenRouter</option>
         </select>
       </div>
 
+      <!-- Subscription account (shown/hidden by options.js) -->
+      <div class="ms-field" id="accountPanel" style="display:none">
+        <label class="ms-label">Connect (one time)</label>
+        <ol class="ms-hint ms-steps">
+          <li><a id="cliInstallLink" target="_blank" rel="noopener"></a> on this computer.</li>
+          <li>In the extension's folder, run this in a terminal (needs Node.js 18+):
+            <code id="bridgeCommand"></code></li>
+          <li>Sign in, then save the settings below.</li>
+        </ol>
+        <div class="ms-account-actions">
+          <button class="ms-btn ghost" id="accountLoginBtn" type="button">Sign in</button>
+          <button class="ms-btn ghost" id="accountCheckBtn" type="button">Check connection</button>
+        </div>
+        <div class="ms-hint" id="accountStatus" role="status" aria-live="polite"></div>
+        <div class="ms-hint">Your plan's usage limits apply. The extension never sees your password or login token.</div>
+      </div>
+
       <!-- API key -->
-      <div class="ms-field">
+      <div class="ms-field" id="keyField">
         <label class="ms-label" for="apiKey">API Key</label>
         <div class="ms-input-wrap">
           <input class="ms-input mono" id="apiKey" type="password"
@@ -102,7 +130,7 @@
       <div class="ms-div"></div>
 
       <!-- Cross-provider fallback (opt-in: sends the source text to another provider) -->
-      <div class="ms-field">
+      <div class="ms-field" id="crossProviderField">
         <label for="crossProviderToggle"
                style="display:flex; align-items:flex-start; gap:8px; cursor:pointer;">
           <input type="checkbox" id="crossProviderToggle" style="margin:3px 0 0 0;">
@@ -117,7 +145,7 @@
         </label>
       </div>
 
-      <div class="ms-div"></div>
+      <div class="ms-div" id="crossProviderDivider"></div>
 
       <!-- TypeSafe: task classification for the prompt brain -->
       <div class="ms-field">
@@ -179,7 +207,7 @@
         <label class="ms-label">Semantic cache</label>
         <span class="ms-hint" style="display:block; margin-top:2px;">
           Repeated or reworded prompts with the same settings are answered from
-          the local cache instead of calling the API again
+          the local cache instead of calling the model again
           (<span id="semanticCacheCount">…</span> cached).
         </span>
         <div style="margin-top:8px; display:flex; gap:8px; align-items:center;">
@@ -191,7 +219,7 @@
       <div class="ms-div"></div>
 
       <!-- Test connection -->
-      <div class="ms-field">
+      <div class="ms-field" id="testField">
         <button class="ms-btn ghost" id="testBtn" type="button">
           <svg viewBox="0 0 24 24" width="15" height="15" fill="none">
             <path d="M5 12h13M12 6l6 6-6 6" stroke="currentColor" stroke-width="1.8"

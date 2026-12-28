@@ -189,3 +189,15 @@
     @media (prefers-reduced-motion: reduce) {
       *, *::before, *::after { animation: none !important; transition: none !important; }
     }
+
+    /* Subscription account panel */
+    .ms-steps { display: block !important; margin: 6px 0 10px; padding-left: 20px; }
+    .ms-steps li { margin-bottom: 6px; }
+    .ms-steps a { color: var(--accent); }
+    #bridgeCommand {
+      display: block; margin-top: 4px; padding: 8px 10px; border-radius: 8px;
+      background: var(--s1); border: 1px solid var(--bd); color: var(--tx);
+      overflow-wrap: anywhere; user-select: all;
+    }
+    .ms-account-actions { display: flex; gap: 8px; margin-bottom: 6px; }
+    .ms-account-actions .ms-btn { margin: 0; }

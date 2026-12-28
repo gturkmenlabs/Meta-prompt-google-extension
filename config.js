@@ -3,8 +3,37 @@
 // does not wipe the other one's settings.
 
 import { DEFAULT_MIN_CONFIDENCE } from "./typesafe.js";
+import { isAccountProvider, accountsSupported, CLI_DEFAULT_MODEL } from "./subscription.js";
 
 export const PROVIDERS = {
+  // Subscription accounts (subscription.js): no key field, the CLI is signed in.
+  claude_account: {
+    label: "Claude",
+    cli: "Claude Code",
+    installUrl: "https://code.claude.com/docs/en/setup",
+    modelField: "claudeAccountModel",
+    defaultModel: "sonnet",
+    modelSuggestions: ["sonnet", "opus", "haiku"],
+    modelHint: "Claude Code model name or alias (sonnet, opus, haiku)."
+  },
+  chatgpt_account: {
+    label: "ChatGPT",
+    cli: "Codex CLI",
+    installUrl: "https://developers.openai.com/codex/cli",
+    modelField: "chatgptAccountModel",
+    defaultModel: CLI_DEFAULT_MODEL,
+    modelSuggestions: [CLI_DEFAULT_MODEL],
+    modelHint: "\"default\" uses the model Codex picks for your plan."
+  },
+  gemini_account: {
+    label: "Gemini",
+    cli: "Antigravity CLI",
+    installUrl: "https://antigravity.google/docs/install/?tab=cli",
+    modelField: "geminiAccountModel",
+    defaultModel: CLI_DEFAULT_MODEL,
+    modelSuggestions: [CLI_DEFAULT_MODEL],
+    modelHint: "\"default\" uses Antigravity's own model. Run \"agy models\" to list others."
+  },
   anthropic: {
     label: "Anthropic (direct)",
     keyField: "anthropicKey",
@@ -38,7 +67,19 @@ export const PROVIDERS = {
   }
 };
 
+// API-key provider used where subscription accounts do not exist (macOS app,
+// which has its own account bridge).
 export const DEFAULT_PROVIDER = "anthropic";
+export const DEFAULT_ACCOUNT_PROVIDER = "claude_account";
+
+// The stored provider if it can run here, otherwise the default: a subscription
+// in Chrome, so a fresh install never asks for an API key.
+export function resolveProvider(stored) {
+  const usable = typeof stored === "string" && Object.hasOwn(PROVIDERS, stored)
+    && (!isAccountProvider(stored) || accountsSupported());
+  if (usable) return stored;
+  return accountsSupported() ? DEFAULT_ACCOUNT_PROVIDER : DEFAULT_PROVIDER;
+}
 
 // Hard ceiling on how many backup models a single revision may try. Each attempt
 // sends the full source text to another model and can burn the 90 s request
@@ -53,22 +94,23 @@ export const CROSS_PROVIDER_FALLBACK_KEY = "crossProviderFallback";
 const ALL_FIELDS = [
   "provider",
   "anthropicKey", "anthropicModel",
-  "openrouterKey", "openrouterModel"
+  "openrouterKey", "openrouterModel",
+  "claudeAccountModel", "chatgptAccountModel", "geminiAccountModel"
 ];
 
 export async function getStoredConfig() {
   const data = await chrome.storage.local.get(ALL_FIELDS);
-  return { ...data, provider: Object.hasOwn(PROVIDERS, data.provider) ? data.provider : DEFAULT_PROVIDER };
+  return { ...data, provider: resolveProvider(data.provider) };
 }
 
 // Returns the active provider's {provider, apiKey, model}.
 export async function getActiveConfig() {
   const stored = await getStoredConfig();
-  const provider = Object.hasOwn(PROVIDERS, stored.provider) ? stored.provider : DEFAULT_PROVIDER;
-  const meta = PROVIDERS[provider] || PROVIDERS[DEFAULT_PROVIDER];
+  const { provider } = stored;
+  const meta = PROVIDERS[provider];
   return {
     provider,
-    apiKey: stored[meta.keyField] || "",
+    apiKey: (meta.keyField && stored[meta.keyField]) || "",
     model: stored[meta.modelField] || meta.defaultModel
   };
 }
@@ -80,8 +122,8 @@ export async function getFailoverConfig() {
   const stored = await chrome.storage.local.get([
     ...ALL_FIELDS, "openrouterWorkingModels", CROSS_PROVIDER_FALLBACK_KEY
   ]);
-  const provider = Object.hasOwn(PROVIDERS, stored.provider) ? stored.provider : DEFAULT_PROVIDER;
-  const meta = PROVIDERS[provider] || PROVIDERS[DEFAULT_PROVIDER];
+  const provider = resolveProvider(stored.provider);
+  const meta = PROVIDERS[provider];
   const apiKeys = {
     anthropic: stored.anthropicKey || "",
     openrouter: stored.openrouterKey || ""
@@ -95,8 +137,11 @@ export async function getFailoverConfig() {
 
   // Backups stay INSIDE the active provider unless the user opted in. Otherwise a
   // transient 5xx would quietly ship the source text to a provider they did not choose.
+  // Subscription accounts have none at all: falling back to a key would bill the user.
   let backups = [];
-  if (provider === "openrouter") {
+  if (isAccountProvider(provider)) {
+    backups = [];
+  } else if (provider === "openrouter") {
     backups = workingIds;
   } else if (apiKeys.openrouter && stored[CROSS_PROVIDER_FALLBACK_KEY] === true) {
     // Anthropic active + explicit opt-in: verified OpenRouter models become
@@ -107,7 +152,7 @@ export async function getFailoverConfig() {
   const models = [...new Set([activeModel, ...backups].map((m) => (m || "").trim()).filter(Boolean))]
     .slice(0, MAX_BACKUP_MODELS + 1);
 
-  return { provider, apiKey: apiKeys[provider], apiKeys, models };
+  return { provider, apiKey: apiKeys[provider] || "", apiKeys, models };
 }
 
 // ——— TypeSafe (prompt brain task classifier) ———

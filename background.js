@@ -3,7 +3,8 @@
 //  - "revise in place": reads the active text box, revises it via the API, and writes it back.
 
 import { reviseWithFailover, reviseStreamWithFailover } from "./api.js";
-import { getFailoverConfig, getTypesafeConfig } from "./config.js";
+import { getFailoverConfig, getTypesafeConfig, PROVIDERS } from "./config.js";
+import { isAccountProvider } from "./subscription.js";
 import { classifyTaskType } from "./typesafe.js";
 import { buildSystemPrompt, buildUserMessage, buildConsensusJudgeMessages, maxTokensFor, detectTaskType, resolveAutoStrategy } from "./prompt.js";
 import { runBrainSimulation } from "./brain_helper.js";
@@ -41,10 +42,19 @@ async function resolveStandardTaskType(mode, rawText) {
 // HDA setting: "agents" (default), "inline" or "off". The older boolean
 // `hdaEnabled: false` still reads as off.
 const HDA_MODES = ["agents", "inline", "off"];
-async function getHdaMode() {
+async function getHdaMode(provider) {
   const { hdaMode, hdaEnabled } = await chrome.storage.local.get(["hdaMode", "hdaEnabled"]);
-  if (HDA_MODES.includes(hdaMode)) return hdaMode;
-  return hdaEnabled === false ? "off" : "agents";
+  const mode = HDA_MODES.includes(hdaMode) ? hdaMode : hdaEnabled === false ? "off" : "agents";
+  // Account providers use the inline audit: five extra CLI runs per revision
+  // would take minutes and drain the plan's limits. (The macOS app's accounts
+  // have no per-phase call at all.)
+  const onAccount = isAccountProvider(provider) || Boolean(globalThis.desktopAccountProvider);
+  return mode === "agents" && onAccount ? "inline" : mode;
+}
+
+// Label shown as "Ready · …" for the model that produced a revision.
+function modelLabel(provider, usedModel) {
+  return isAccountProvider(provider) ? `${PROVIDERS[provider].label} subscription (${usedModel})` : usedModel;
 }
 
 // Runs the HDA phase agents (sequential calls over the same failover model
@@ -171,7 +181,7 @@ async function runConsensusCheck({ provider, apiKeys, models, usedModel, rawText
   try {
     const { consensusCheck } = await chrome.storage.local.get("consensusCheck");
     if (!consensusCheck) return null;
-    const hdaMode = await getHdaMode();
+    const hdaMode = await getHdaMode(provider);
     const judgeModels = (models || []).filter((m) => m !== usedModel);
     if (!judgeModels.length) return { status: "skipped", reason: "No different model available to judge" };
     const { system, userText } = buildConsensusJudgeMessages(rawText, result, { hda: hdaMode !== "off" });
@@ -216,9 +226,9 @@ async function reviseInPlace(tab, selectionText = "") {
 
     // 2) Configuration (active model + cross-provider backup list).
     const { provider, apiKey, apiKeys, models } = await getFailoverConfig();
-    if (!apiKey) {
+    if (!apiKey && !isAccountProvider(provider)) {
       setBadge(tabId, "key", "#d93025");
-      chrome.storage.local.set({ lastError: "No API key. Enter one in Settings." });
+      chrome.storage.local.set({ lastError: "No API key. Choose a subscription or enter a key in Settings." });
       clearBadgeLater(tabId);
       return;
     }
@@ -228,7 +238,7 @@ async function reviseInPlace(tab, selectionText = "") {
     const prefs = await chrome.storage.local.get([
       "language", "length", "mode", "vibeStrategy", "researchStrategy", "antihalluStrategy"
     ]);
-    const hdaMode = await getHdaMode();
+    const hdaMode = await getHdaMode(provider);
     const language = prefs.language || "auto";
     const length = prefs.length || "orta";
     const mode = prefs.mode || "standard";
@@ -436,10 +446,7 @@ async function prepareRevision(message, { onPhase = null } = {}) {
 
   const { provider, apiKeys, models } = await getFailoverConfig();
   const typesafeTaskType = await resolveStandardTaskType(mode, rawText);
-  let hdaMode = await getHdaMode();
-  // The desktop account providers (Claude Code / Codex / OpenCode) revise
-  // without an API key, so the phase agents have nothing to call there.
-  if (hdaMode === "agents" && globalThis.desktopAccountProvider) hdaMode = "inline";
+  const hdaMode = await getHdaMode(provider);
 
   // 0) Outermost semantic cache: identical or near-duplicate queries with the
   // same config short-circuit before SNN, HDA agents, or any model call.
@@ -525,7 +532,7 @@ async function handleRevisePromptMessage(message, sendResponse) {
     try {
       await semanticCacheStore(message.rawText, plan.cacheConfig || {}, { result, usedModel });
     } catch (_) {}
-    sendResponse({ ok: true, result, usedModel, fellBack, consensus, snnValues: plan.snnValues, resolvedStrategy: plan.resolvedStrategy, hdaStatus: plan.hdaStatus });
+    sendResponse({ ok: true, result, usedModel: modelLabel(plan.provider, usedModel), fellBack, consensus, snnValues: plan.snnValues, resolvedStrategy: plan.resolvedStrategy, hdaStatus: plan.hdaStatus });
   } catch (error) {
     sendResponse({ ok: false, error: error.message || String(error) });
   }
@@ -583,7 +590,7 @@ chrome.runtime.onConnect.addListener((port) => {
       try {
         await semanticCacheStore(message.rawText, plan.cacheConfig || {}, { result, usedModel });
       } catch (_) {}
-      safePost({ type: "done", result, usedModel, fellBack, consensus, snnValues: plan.snnValues, resolvedStrategy: plan.resolvedStrategy, hdaStatus: plan.hdaStatus });
+      safePost({ type: "done", result, usedModel: modelLabel(plan.provider, usedModel), fellBack, consensus, snnValues: plan.snnValues, resolvedStrategy: plan.resolvedStrategy, hdaStatus: plan.hdaStatus });
     } catch (error) {
       safePost({ type: "error", error: error.message || String(error) });
     } finally {

@@ -1,8 +1,9 @@
 import {
-  PROVIDERS, DEFAULT_PROVIDER, getStoredConfig, CROSS_PROVIDER_FALLBACK_KEY, MAX_BACKUP_MODELS,
+  PROVIDERS, getStoredConfig, CROSS_PROVIDER_FALLBACK_KEY, MAX_BACKUP_MODELS,
   TYPESAFE_KEY_FIELD, TYPESAFE_ENABLED_KEY, TYPESAFE_MIN_CONFIDENCE_KEY
 } from "./config.js";
 import { fetchOpenRouterModels, revise } from "./api.js";
+import { isAccountProvider, accountsSupported, callAccount } from "./subscription.js";
 import { clearSemanticCache, getSemanticCacheStats } from "./efficiency.js";
 import { testTypesafeKey, DEFAULT_MIN_CONFIDENCE, MAX_CLASSIFY_CHARS } from "./typesafe.js";
 
@@ -154,6 +155,42 @@ document.addEventListener("DOMContentLoaded", async () => {
     });
   });
 
+  // ——— Subscription accounts ———
+  const accountPanel   = document.getElementById("accountPanel");
+  const accountStatus  = document.getElementById("accountStatus");
+  const accountLogin   = document.getElementById("accountLoginBtn");
+  const accountCheck   = document.getElementById("accountCheckBtn");
+  const bridgeCommand  = document.getElementById("bridgeCommand");
+  const installLink    = document.getElementById("cliInstallLink");
+  const show = (id, visible) => { document.getElementById(id).style.display = visible ? "" : "none"; };
+  // The macOS app shares this page but has its own account panel.
+  show("accountGroup", accountsSupported());
+  bridgeCommand.textContent = `node native/install.mjs ${chrome.runtime.id || "<extension-id>"}`;
+
+  const runAccount = async (operation) => {
+    const provider = state.provider;
+    accountLogin.disabled = accountCheck.disabled = true;
+    accountStatus.style.color = "";
+    accountStatus.textContent = operation === "login"
+      ? "Finish signing in in the browser window that opens…"
+      : "Checking…";
+    let text, ok = false;
+    try {
+      const status = await callAccount(provider, operation);
+      ok = status.connected;
+      text = `${ok ? "✓" : "✗"} ${status.message}`;
+    } catch (error) {
+      text = `✗ ${error.message}`;
+    } finally {
+      accountLogin.disabled = accountCheck.disabled = false;
+    }
+    if (state.provider !== provider) return; // the user moved to another account
+    accountStatus.textContent = text;
+    accountStatus.style.color = ok ? "var(--add, #5FE0A0)" : "var(--del, #FF8A92)";
+  };
+  accountLogin.addEventListener("click", () => runAccount("login"));
+  accountCheck.addEventListener("click", () => runAccount("status"));
+
   // ——— Show/hide API key ———
   if (showKeyBtn) {
     showKeyBtn.addEventListener("click", () => {
@@ -198,11 +235,14 @@ document.addEventListener("DOMContentLoaded", async () => {
 
   const stored = await getStoredConfig();
   const state = {
-    provider:        stored.provider || DEFAULT_PROVIDER,
+    provider:        stored.provider,
     anthropicKey:    stored.anthropicKey || "",
     anthropicModel:  stored.anthropicModel || "",
     openrouterKey:   stored.openrouterKey || "",
     openrouterModel: stored.openrouterModel || "",
+    claudeAccountModel:  stored.claudeAccountModel || "",
+    chatgptAccountModel: stored.chatgptAccountModel || "",
+    geminiAccountModel:  stored.geminiAccountModel || "",
   };
 
   const renderProvider = (provider) => {
@@ -211,8 +251,20 @@ document.addEventListener("DOMContentLoaded", async () => {
     if (showKeyBtn) showKeyBtn.textContent = "Show";
 
     const meta = PROVIDERS[provider];
-    apiKeyInput.value       = state[meta.keyField];
-    apiKeyInput.placeholder = meta.keyPlaceholder;
+    const isAccount = isAccountProvider(provider);
+    accountPanel.style.display = isAccount ? "" : "none";
+    show("keyField", !isAccount);
+    show("keyHero", !isAccount);
+    show("crossProviderField", !isAccount);
+    show("crossProviderDivider", !isAccount);
+    show("testField", !isAccount);
+    if (isAccount) {
+      installLink.textContent = `Install ${meta.cli}`;
+      installLink.href = meta.installUrl;
+      accountStatus.textContent = "";
+    }
+    apiKeyInput.value       = meta.keyField ? state[meta.keyField] : "";
+    apiKeyInput.placeholder = meta.keyPlaceholder || "";
     modelInput.value        = state[meta.modelField] || meta.defaultModel;
     modelHint.textContent   = meta.modelHint;
     if (modelHint.textContent) {
@@ -266,7 +318,7 @@ document.addEventListener("DOMContentLoaded", async () => {
 
   const captureCurrent = () => {
     const meta               = PROVIDERS[state.provider];
-    state[meta.keyField]     = apiKeyInput.value.trim();
+    if (meta.keyField) state[meta.keyField] = apiKeyInput.value.trim();
     state[meta.modelField]   = modelInput.value.trim();
   };
 
@@ -422,7 +474,7 @@ document.addEventListener("DOMContentLoaded", async () => {
     captureCurrent();
     const meta = PROVIDERS[state.provider];
 
-    if (!state[meta.keyField]) {
+    if (meta.keyField && !state[meta.keyField]) {
       saved.textContent   = "Please enter a valid API key.";
       saved.style.color   = "var(--del, #FF8A92)";
       return;
@@ -434,6 +486,9 @@ document.addEventListener("DOMContentLoaded", async () => {
       anthropicModel:  state.anthropicModel,
       openrouterKey:   state.openrouterKey,
       openrouterModel: state.openrouterModel,
+      claudeAccountModel:  state.claudeAccountModel,
+      chatgptAccountModel: state.chatgptAccountModel,
+      geminiAccountModel:  state.geminiAccountModel,
       [TYPESAFE_KEY_FIELD]: typesafeKeyInput ? typesafeKeyInput.value.trim() : "",
     });
 
